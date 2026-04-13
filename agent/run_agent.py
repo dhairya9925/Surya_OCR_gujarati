@@ -79,6 +79,23 @@ def _lines_from_ocr_result(ocr_result) -> List[str]:
     return [tl.text for tl in ocr_result.text_lines]
 
 
+def _compute_page_retry_pad(min_line_conf: float, attempt: int) -> int:
+    """Compute retry padding based on confidence and retry attempt.
+
+    Lower-confidence pages receive larger margins for the next OCR pass.
+    """
+    base = 30 * attempt
+    if min_line_conf < 0.35:
+        bonus = 30
+    elif min_line_conf < 0.50:
+        bonus = 20
+    elif min_line_conf < 0.65:
+        bonus = 10
+    else:
+        bonus = 0
+    return min(120, base + bonus)
+
+
 def _resolve_runtime_options(*, no_multicrop: bool, production: bool) -> dict:
     """Resolve runtime flags, applying production-safe defaults."""
     resolved_no_multicrop = no_multicrop
@@ -218,10 +235,18 @@ def run(
             print(f"\n  ⚠️  {len(retry_pages_idx)} page(s) below threshold — running retry loop …")
             predictors = get_predictors()
             for attempt in range(1, max_retries + 1):
-                extra_pad = 30 * attempt
                 retry_page_bundles = [pages[i] for i in retry_pages_idx]
+                per_page_extra_pad = {}
+                for page_idx in retry_pages_idx:
+                    winner = next(r for r in scoring_results if r.page_idx == page_idx).winner
+                    line_confidences = [getattr(tl, "confidence", 1.0) for tl in winner.ocr_result.text_lines]
+                    min_line_conf = min(line_confidences) if line_confidences else 1.0
+                    per_page_extra_pad[page_idx] = _compute_page_retry_pad(min_line_conf, attempt)
+
                 retry_candidates = retry_with_wider_margins(
-                    retry_page_bundles, extra_pad=extra_pad,
+                    retry_page_bundles,
+                    extra_pad=30 * attempt,
+                    per_page_extra_pad=per_page_extra_pad,
                     predictors=predictors, verbose=verbose
                 )
                 # Merge retry candidates into existing page_candidates

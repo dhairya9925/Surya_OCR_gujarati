@@ -382,3 +382,16 @@ class TestRunAgent:
             assert summary["production_mode"] is True
             assert summary["pages_processed"] == 1
             assert "avg_winner_score" in summary
+
+    def test_compute_page_retry_pad_increases_for_low_confidence(self):
+        from agent.run_agent import _compute_page_retry_pad
+
+        low_conf_pad = _compute_page_retry_pad(0.30, attempt=1)
+        mid_conf_pad = _compute_page_retry_pad(0.60, attempt=1)
+        high_conf_pad = _compute_page_retry_pad(0.90, attempt=1)
+
+        assert low_conf_pad > mid_conf_pad >= high_conf_pad
+
+    def test_compute_page_retry_pad_capped(self):
+        from agent.run_agent import _compute_page_retry_pad
+        assert _compute_page_retry_pad(0.10, attempt=10) == 120
