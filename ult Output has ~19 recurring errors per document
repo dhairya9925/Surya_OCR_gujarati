@@ -1,0 +1,29 @@
+[33mcommit 91735d51a97cded02b9c87dd5138305c4962102f[m[33m ([m[1;36mHEAD[m[33m -> [m[1;32mmaster[m[33m)[m
+Author: dhairya <dhairyapatel995@gmail.com>
+Date:   Mon Apr 13 19:45:41 2026 +0530
+
+    feat(ocr): add adaptive margins and confidence-based retry padding
+
+[33mcommit 540721d7169ad2ad1abcf4b0aa44fe2ae9f78d42[m
+Author: dhairya <dhairyapatel995@gmail.com>
+Date:   Mon Apr 13 19:34:47 2026 +0530
+
+    feat(patterns): add cross-script numeral and marker sequence normalization
+
+[33mcommit e4ddeea9a938ed392596d5a78b496f1e57c6f28a[m
+Author: dhairya <dhairyapatel995@gmail.com>
+Date:   Mon Apr 13 19:33:57 2026 +0530
+
+    feat(output): strip formatting tags by default in markdown outputs
+
+[33mcommit 0760f98b9cd182d4625040bdb44c0736c9ea2e78[m
+Author: dhairya <dhairyapatel995@gmail.com>
+Date:   Mon Apr 13 19:33:43 2026 +0530
+
+    feat(agent): add production mode and run summary output
+
+[33mcommit 22ca487e8000ff2a5f5715c80465b58187f2d203[m
+Author: dhairya <dhairyapatel995@gmail.com>
+Date:   Mon Apr 13 19:33:25 2026 +0530
+
+    docs: add OCR improvement plan and implementation checklist

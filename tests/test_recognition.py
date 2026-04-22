@@ -1,7 +1,6 @@
 import time
 from PIL import ImageDraw, Image
 from surya.recognition.util import clean_math_tags
-from surya.scripts.ocr_text import _sanitize_markdown_text
 
 
 def test_recognition(recognition_predictor, detection_predictor, test_image):
@@ -66,13 +65,3 @@ def test_recognition_clean_math_preserve_text():
     clean_text = clean_math_tags(text)
 
     assert clean_text == text
-
-
-def test_markdown_strips_formatting_tags_by_default():
-    text = "મામલતદાર <b>દહેગામ</b>"
-    assert _sanitize_markdown_text(text, strip_formatting=True) == "મામલતદાર દહેગામ"
-
-
-def test_markdown_preserves_formatting_when_enabled():
-    text = "મામલતદાર <b>દહેગામ</b>"
-    assert _sanitize_markdown_text(text, strip_formatting=False) == text

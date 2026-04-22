@@ -198,28 +198,30 @@ def retry_with_wider_margins(
     verbose: bool = False,
 ) -> List[PageCandidates]:
     """
-    Single retry pass: add *extra_pad* white pixels all around each page and
-    re-run OCR. Used by the orchestrator when Phase 3 score is below threshold.
+    Single retry pass: add extra white pixels all around each page and re-run OCR.
+    If *per_page_extra_pad* is provided, values from that mapping are used by
+    page index; otherwise a shared *extra_pad* is used for every page.
     """
     if predictors is None:
         predictors = get_predictors()
 
     if verbose:
         if per_page_extra_pad:
-            print("Retry OCR with adaptive page margins …")
+            print("Retry OCR with per-page extra margins …")
         else:
             print(f"Retry OCR with +{extra_pad} px extra margin …")
 
     images_96: List[Image.Image] = []
     images_192: List[Image.Image] = []
+    used_pads: List[int] = []
 
-    resolved_pads: Dict[int, int] = {}
     for bundle in pages:
-        page_pad = extra_pad
-        if per_page_extra_pad is not None:
-            page_pad = per_page_extra_pad.get(bundle.page_idx, extra_pad)
-        resolved_pads[bundle.page_idx] = page_pad
-
+        page_pad = (
+            per_page_extra_pad.get(bundle.page_idx, extra_pad)
+            if per_page_extra_pad
+            else extra_pad
+        )
+        used_pads.append(page_pad)
         padded = _apply_custom_margin(bundle.image_300dpi, page_pad)
         images_96.append(_scale_image_to_dpi(padded, 96))
         images_192.append(_scale_image_to_dpi(padded, 192))
@@ -227,8 +229,7 @@ def retry_with_wider_margins(
     results = _run_ocr_on_images(images_96, images_192, predictors)
 
     page_candidates: List[PageCandidates] = []
-    for bundle, result in zip(pages, results):
-        page_pad = resolved_pads[bundle.page_idx]
+    for bundle, result, page_pad in zip(pages, results, used_pads):
         pc = PageCandidates(page_idx=bundle.page_idx)
         pc.candidates.append(
             CropCandidate(

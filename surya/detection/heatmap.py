@@ -139,20 +139,6 @@ def get_and_clean_boxes(
     return bboxes
 
 
-def _compute_box_expand_margins(box_height: float, box_width: float) -> tuple[float, float]:
-    """Return (x_margin, y_margin) for a detected text box.
-
-    Uses larger y-margin for short lines to protect lower matras and a small
-    x-margin for dense lines to avoid side clipping.
-    """
-    y_margin = settings.DETECTOR_BOX_Y_EXPAND_MARGIN
-    if box_height <= settings.DETECTOR_SMALL_LINE_HEIGHT_PX:
-        y_margin = settings.DETECTOR_BOX_Y_EXPAND_MARGIN_SMALL_LINES
-
-    x_margin = settings.DETECTOR_BOX_X_EXPAND_MARGIN
-    return x_margin, y_margin
-
-
 def parallel_get_boxes(preds, orig_sizes, include_maps=False):
     heatmap, affinity_map = preds
     heat_img, aff_img = None, None
@@ -165,8 +151,7 @@ def parallel_get_boxes(preds, orig_sizes, include_maps=False):
     for box in bboxes:
         # Skip for vertical boxes
         if box.height < 3 * box.width:
-            x_margin, y_margin = _compute_box_expand_margins(box.height, box.width)
-            box.expand(x_margin=x_margin, y_margin=y_margin)
+            box.expand(x_margin=0, y_margin=settings.DETECTOR_BOX_Y_EXPAND_MARGIN)
             box.fit_to_bounds(
                 [0, 0, orig_sizes[0], orig_sizes[1]]
             )  # Fix any bad expands

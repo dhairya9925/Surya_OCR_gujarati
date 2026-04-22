@@ -96,17 +96,6 @@ This command will write out a json file with the detected text and bboxes:
 surya_ocr DATA_PATH
 ```
 
-For production quality on complex legal/government PDFs, use the correction
-agent as the default finalization stage:
-
-```shell
-python -m agent.run_agent --input DATA_PATH --output-dir results/corrected --production
-```
-
-`surya_ocr` remains the extraction stage (raw OCR lines + boxes).  The agent
-pipeline adds scoring, pattern repair, script repair, and structured review
-artifacts.
-
 - `DATA_PATH` can be an image, pdf, or folder of images/pdfs
 - `--task_name` will specify which task to use for predicting the lines.  `ocr_with_boxes` is the default, which will format text and give you bboxes.  If you get bad performance, try `ocr_without_boxes`, which will give you potentially better performance but no bboxes.  For blocks like equations and paragraphs, try `block_without_boxes`.
 - `--images` will save images of the pages and detected text lines (optional)

@@ -1,0 +1,14 @@
+[
+  {
+    "page": 10,
+    "score": 0.3,
+    "signals": {
+      "ocr_confidence": 0.0,
+      "script_purity": 0.5,
+      "matra_density": 0.5,
+      "dict_hits": 0.5
+    },
+    "variant": "default",
+    "reason": "page_score_below_threshold"
+  }
+]

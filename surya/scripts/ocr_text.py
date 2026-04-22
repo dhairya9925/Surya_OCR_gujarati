@@ -17,25 +17,16 @@ configure_logging()
 logger = get_logger()
 
 
-def _sanitize_markdown_text(text: str, *, strip_formatting: bool) -> str:
-    if strip_formatting:
-        return re.sub(r"<[^>]+>", "", text)
-    return text
-
-
 @click.command(help="OCR text.")
 @click.option("--task_name", type=str, default=TaskNames.ocr_with_boxes)
 @click.option(
     "--disable_math", is_flag=True, default=False, help="Do not recognize math in OCR."
 )
 @click.option(
-    "--disable_formatting", is_flag=True, default=False, help="Deprecated: do not include formatting tags like <b> in the output."
-)
-@click.option(
-    "--enable_formatting", is_flag=True, default=False, help="Include formatting tags like <b> in markdown output."
+    "--disable_formatting", is_flag=True, default=False, help="Do not include formatting tags like <b> in the output."
 )
 @CLILoader.common_options
-def ocr_text_cli(input_path: str, task_name: str, disable_math: bool, disable_formatting: bool, enable_formatting: bool, **kwargs):
+def ocr_text_cli(input_path: str, task_name: str, disable_math: bool, disable_formatting: bool, **kwargs):
     loader = CLILoader(input_path, kwargs, highres=True)
     task_names = [task_name] * len(loader.images)
 
@@ -85,14 +76,13 @@ def ocr_text_cli(input_path: str, task_name: str, disable_math: bool, disable_fo
 
     for name in set(loader.names):
         md_text = ""
-        # Production-safe default: strip formatting tags unless explicitly enabled.
-        strip_formatting = not enable_formatting or disable_formatting
         for page_data in out_preds[name]:
             page = page_data["page"]
             md_text += f"\n\n--- Page {page} ---\n\n"
             for line in page_data["text_lines"]:
                 text = line["text"]
-                text = _sanitize_markdown_text(text, strip_formatting=strip_formatting)
+                if disable_formatting:
+                    text = re.sub(r'<[^>]+>', '', text)
                 md_text += text + "\n"
         
         md_path = os.path.join(loader.result_path, f"{name}_extracted.md")
