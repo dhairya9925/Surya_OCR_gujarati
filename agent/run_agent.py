@@ -19,6 +19,7 @@ from __future__ import annotations
 import sys
 import json
 import argparse
+from collections import Counter
 from statistics import mean
 from pathlib import Path
 from typing import List, Optional
@@ -130,6 +131,17 @@ def _write_run_summary(
     total_pattern_fixes = sum(len(p.fixes) for p in pattern_results)
     total_script_repairs = sum(len(r.repairs) for r in repair_results)
 
+    pattern_rule_counts = Counter()
+    for p in pattern_results:
+        for fix in p.fixes:
+            base_rule = fix.rule.split(" ", 1)[0]
+            pattern_rule_counts[base_rule] += 1
+
+    script_repair_counts = Counter()
+    for r in repair_results:
+        for rep in r.repairs:
+            script_repair_counts[f"{rep.script_detected}:{rep.method}"] += 1
+
     summary = {
         "document": name,
         "production_mode": production,
@@ -139,7 +151,9 @@ def _write_run_summary(
         "pages_below_threshold": pages_below_threshold,
         "threshold": threshold,
         "pattern_fixes": total_pattern_fixes,
+        "pattern_fix_categories": dict(sorted(pattern_rule_counts.items())),
         "script_repairs": total_script_repairs,
+        "script_repair_categories": dict(sorted(script_repair_counts.items())),
         "review_items": review_items,
         "notes": notes,
     }
@@ -293,11 +307,16 @@ def run(
     # Build page-image map (available if we did a full ingest from PDF)
     page_image_map = {}
     winner_map = {}
+    line_conf_map = {}
     if not no_multicrop and pages and pages[0].image_300dpi.size != (1, 1):
         for p in pages:
             page_image_map[p.page_idx] = p.image_300dpi
         for sr in scoring_results:
             winner_map[sr.page_idx] = sr.winner.ocr_result
+            line_conf_map[sr.page_idx] = [
+                float(getattr(tl, "confidence", 0.0))
+                for tl in sr.winner.ocr_result.text_lines
+            ]
 
     predictors_for_repair = None
     if page_image_map and not no_multicrop:
@@ -310,6 +329,7 @@ def run(
             page_image_300=page_image_map.get(pr.page_idx),
             winner_ocr_result=winner_map.get(pr.page_idx),
             predictors=predictors_for_repair,
+            line_confidences=line_conf_map.get(pr.page_idx),
             verbose=verbose,
         )
         repair_results.append(rr)

@@ -6,8 +6,8 @@
   "avg_winner_score": 0.9099,
   "pages_below_threshold": 1,
   "threshold": 0.7,
-  "pattern_fixes": 12,
+  "pattern_fixes": 20,
   "script_repairs": 0,
-  "review_items": 1,
+  "review_items": 16,
   "notes": []
 }

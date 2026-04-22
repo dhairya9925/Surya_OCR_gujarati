@@ -17,6 +17,7 @@ characters to their Gujarati equivalents (applicable for simple bleeds).
 from __future__ import annotations
 
 import unicodedata
+import re
 from dataclasses import dataclass, field
 from typing import List, Optional, Tuple
 
@@ -95,6 +96,7 @@ DEVA_TO_GUJ: dict[str, str] = {
 }
 
 _TRANSLIT_TABLE = str.maketrans({k: v for k, v in DEVA_TO_GUJ.items() if len(k) == 1})
+_TOKEN_RE = re.compile(r"\S+")
 
 
 # ---------------------------------------------------------------------------
@@ -164,6 +166,77 @@ def transliterate_devanagari_to_gujarati(text: str) -> str:
     return text.translate(_TRANSLIT_TABLE)
 
 
+def _clean_residual_devanagari(text: str) -> str:
+    """Strip or map any residual Devanagari codepoints left after transliteration."""
+    cleaned = []
+    for ch in text:
+        cp = ord(ch)
+        if DEVANAGARI_START <= cp <= DEVANAGARI_END:
+            mapped = DEVA_TO_GUJ.get(ch)
+            cleaned.append(mapped if mapped else "\u2022")
+        else:
+            cleaned.append(ch)
+    return "".join(cleaned)
+
+
+def _token_letter_script_counts(token: str) -> Tuple[int, int, int]:
+    """Return (letters, devanagari_letters, gujarati_letters) for a token."""
+    letters = 0
+    deva = 0
+    guj = 0
+    for ch in token:
+        if not unicodedata.category(ch).startswith("L"):
+            continue
+        letters += 1
+        cp = ord(ch)
+        if DEVANAGARI_START <= cp <= DEVANAGARI_END:
+            deva += 1
+        elif GUJARATI_START <= cp <= GUJARATI_END:
+            guj += 1
+    return letters, deva, guj
+
+
+def _repair_mixed_line_with_confidence(
+    line: str,
+    *,
+    line_confidence: Optional[float],
+    translit_confidence_threshold: float,
+) -> str:
+    """Repair only Devanagari-heavy mixed tokens, gated by line confidence."""
+    rebuilt: List[str] = []
+    last = 0
+    changed_any = False
+    for m in _TOKEN_RE.finditer(line):
+        start, end = m.span()
+        token = m.group(0)
+        rebuilt.append(line[last:start])
+
+        letters, deva, _ = _token_letter_script_counts(token)
+        should_repair = False
+        if letters > 0 and deva > 0:
+            deva_frac = deva / letters
+            low_conf_line = (
+                line_confidence is not None
+                and line_confidence < translit_confidence_threshold
+            )
+            # Always repair clearly Devanagari-heavy tokens.
+            # For borderline mixed tokens, only repair on lower-confidence lines.
+            should_repair = deva_frac >= 0.60 or low_conf_line
+
+        if should_repair:
+            rebuilt.append(transliterate_devanagari_to_gujarati(token))
+            changed_any = True
+        else:
+            rebuilt.append(token)
+        last = end
+
+    rebuilt.append(line[last:])
+    candidate = "".join(rebuilt)
+    if not changed_any:
+        return line
+    return _clean_residual_devanagari(candidate)
+
+
 # ---------------------------------------------------------------------------
 # Data structures
 # ---------------------------------------------------------------------------
@@ -196,6 +269,8 @@ def repair_page(
     page_image_300: Optional[Image.Image] = None,
     winner_ocr_result=None,     # OCRResult | None
     predictors=None,            # _PredictorBundle | None  (phase2)
+    line_confidences: Optional[List[float]] = None,
+    translit_confidence_threshold: float = 0.75,
     verbose: bool = False,
 ) -> RepairResult:
     """
@@ -216,8 +291,10 @@ def repair_page(
         # If >70 % of letter chars are already Gujarati, the line is fine —
         # applying transliteration would corrupt it.
         guj_chars = sum(
-            1 for ch in line
-            if GUJARATI_START <= ord(ch) <= GUJARATI_END
+            1
+            for ch in line
+            if unicodedata.category(ch).startswith("L")
+            and GUJARATI_START <= ord(ch) <= GUJARATI_END
         )
         letter_chars = sum(
             1 for ch in line
@@ -243,23 +320,25 @@ def repair_page(
             if repaired is not None:
                 method = "re-ocr"
 
+        line_conf = None
+        if line_confidences is not None and line_no < len(line_confidences):
+            line_conf = line_confidences[line_no]
+
         # --- Fallback: transliteration ---
         if repaired is None:
-            repaired = transliterate_devanagari_to_gujarati(line)
-            # Second-pass: strip any residual Devanagari codepoints that weren’t
-            # in the word/char table (e.g. rare ligatures).  Replace unknown
-            # Devanagari chars with the Unicode replacement character … it is
-            # far better to have a visible gap than invisible Devanagari.
-            cleaned = []
-            for ch in repaired:
-                cp = ord(ch)
-                if DEVANAGARI_START <= cp <= DEVANAGARI_END:
-                    # Try the char map one more time via explicit lookup
-                    mapped = DEVA_TO_GUJ.get(ch)
-                    cleaned.append(mapped if mapped else "\u2022")  # bullet as placeholder
-                else:
-                    cleaned.append(ch)
-            repaired = "".join(cleaned)
+            if script == "mixed":
+                repaired = _repair_mixed_line_with_confidence(
+                    line,
+                    line_confidence=line_conf,
+                    translit_confidence_threshold=translit_confidence_threshold,
+                )
+            else:
+                repaired = _clean_residual_devanagari(
+                    transliterate_devanagari_to_gujarati(line)
+                )
+
+        if repaired == line:
+            continue
 
         repaired_lines[line_no] = repaired
         repairs.append(

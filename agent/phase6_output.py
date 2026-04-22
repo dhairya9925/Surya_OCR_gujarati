@@ -9,7 +9,6 @@ Writes three output files to the result directory:
 from __future__ import annotations
 
 import json
-import re
 from dataclasses import asdict
 from pathlib import Path
 from typing import List, Optional
@@ -23,6 +22,11 @@ from agent.phase5_repair import RepairResult
 # ---------------------------------------------------------------------------
 
 REVIEW_CONFIDENCE_THRESHOLD: float = 0.70
+HIGH_RISK_PATTERN_RULE_PREFIXES = (
+    "known_token_fix",
+    "paragraph_sequence_duplicate",
+    "babat_label_reorder",
+)
 
 
 # ---------------------------------------------------------------------------
@@ -31,11 +35,6 @@ REVIEW_CONFIDENCE_THRESHOLD: float = 0.70
 
 def _page_header(page_idx: int) -> str:
     return f"\n\n--- Page {page_idx + 1} ---\n\n"
-
-
-def _strip_inline_tags(text: str) -> str:
-    """Remove inline HTML-like tags from final markdown output."""
-    return re.sub(r"<[^>]+>", "", text)
 
 
 # ---------------------------------------------------------------------------
@@ -91,7 +90,7 @@ def write_outputs(
         # Corrected markdown
         # ------------------------------------------------------------------
         corrected_md_parts.append(_page_header(page_idx))
-        corrected_md_parts.extend(_strip_inline_tags(line) + "\n" for line in final_lines)
+        corrected_md_parts.extend(line + "\n" for line in final_lines)
 
         # ------------------------------------------------------------------
         # Diff report
@@ -156,6 +155,32 @@ def write_outputs(
                         "text": tl.text[:80],
                         "confidence": round(conf, 4),
                         "reason": "low_line_confidence",
+                    })
+
+        # Queue high-risk deterministic fixes for quick human verification.
+        if patterns is not None and patterns.fixes:
+            for fix in patterns.fixes:
+                if fix.rule.startswith(HIGH_RISK_PATTERN_RULE_PREFIXES):
+                    review_queue.append({
+                        "page": page_idx + 1,
+                        "line": fix.line_no + 1,
+                        "original": fix.original[:120],
+                        "corrected": fix.corrected[:120],
+                        "rule": fix.rule,
+                        "reason": "high_risk_pattern_fix",
+                    })
+
+        # Queue repaired script-mixed lines for verification.
+        if repairs is not None and repairs.repairs:
+            for rep in repairs.repairs:
+                if rep.script_detected in ("devanagari", "mixed"):
+                    review_queue.append({
+                        "page": page_idx + 1,
+                        "line": rep.line_no + 1,
+                        "original": rep.original[:120],
+                        "repaired": rep.repaired[:120],
+                        "method": rep.method,
+                        "reason": "script_repair_verification",
                     })
 
     # ------------------------------------------------------------------

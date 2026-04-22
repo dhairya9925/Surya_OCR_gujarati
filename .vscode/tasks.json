@@ -1,0 +1,62 @@
+{
+  "version": "2.0.0",
+  "inputs": [
+    {
+      "id": "ocrInputPdf",
+      "type": "promptString",
+      "description": "Input PDF path",
+      "default": "pdf_for_testing/Bardoli.pdf"
+    },
+    {
+      "id": "ocrOutputDir",
+      "type": "promptString",
+      "description": "Output directory",
+      "default": "results/compare_abcd/current_abcd/gated"
+    },
+    {
+      "id": "ocrBaselineSummary",
+      "type": "promptString",
+      "description": "Baseline run summary JSON",
+      "default": "results/compare_abcd/current_abcd/tmp_phase2/Bardoli_run_summary.json"
+    },
+    {
+      "id": "ocrWorkers",
+      "type": "promptString",
+      "description": "Worker/thread count",
+      "default": "8"
+    },
+    {
+      "id": "ocrCriticalCategory",
+      "type": "promptString",
+      "description": "Critical category (single)",
+      "default": "known_token_fix"
+    }
+  ],
+  "tasks": [
+    {
+      "label": "OCR: Run + Regression Gate (Multi-core)",
+      "type": "shell",
+      "command": "python",
+      "args": [
+        "-m",
+        "agent.run_gate",
+        "--input",
+        "${input:ocrInputPdf}",
+        "--output-dir",
+        "${input:ocrOutputDir}",
+        "--baseline-summary",
+        "${input:ocrBaselineSummary}",
+        "--critical-category",
+        "${input:ocrCriticalCategory}",
+        "--workers",
+        "${input:ocrWorkers}",
+        "--min-avg-winner-score",
+        "0.90",
+        "--max-pages-below-threshold",
+        "5"
+      ],
+      "group": "build",
+      "problemMatcher": []
+    }
+  ]
+}

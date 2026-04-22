@@ -1,5 +1,5 @@
 import math
-from typing import List
+from typing import Dict, List
 
 from rapidfuzz import fuzz
 
@@ -38,3 +38,39 @@ def overlap_score_exact(pred_lines: List[str], reference_lines: List[str]):
         line_weights.append(weight)
 
     return line_scores, line_weights
+
+
+def category_deltas(
+        current: Dict[str, int] | None,
+        baseline: Dict[str, int] | None,
+        *,
+        lower_is_better: bool = True,
+) -> Dict[str, Dict[str, int | bool]]:
+        """Compute per-category deltas and regression flags.
+
+        Returns a dict of:
+            category -> {
+                "current": int,
+                "baseline": int,
+                "delta": int,
+                "regressed": bool,
+            }
+        """
+        current = current or {}
+        baseline = baseline or {}
+        keys = sorted(set(current.keys()) | set(baseline.keys()))
+        out: Dict[str, Dict[str, int | bool]] = {}
+
+        for key in keys:
+                cur = int(current.get(key, 0))
+                base = int(baseline.get(key, 0))
+                delta = cur - base
+                regressed = delta > 0 if lower_is_better else delta < 0
+                out[key] = {
+                        "current": cur,
+                        "baseline": base,
+                        "delta": delta,
+                        "regressed": regressed,
+                }
+
+        return out

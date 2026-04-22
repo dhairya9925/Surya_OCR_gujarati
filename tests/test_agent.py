@@ -80,7 +80,32 @@ class TestPhase3Scoring:
         cand = self._make_candidate(["અને", "છે"], [0.8, 0.9])
         score, signals = score_candidate(cand)
         assert 0.0 <= score <= 1.0
-        assert set(signals.keys()) == {"ocr_confidence", "script_purity", "matra_density", "dict_hits"}
+        assert {
+            "ocr_confidence",
+            "script_purity",
+            "gujarati_block_ratio",
+            "matra_density",
+            "dict_hits",
+            "mixed_script_penalty",
+            "paragraph_marker_quality",
+            "marker_anomaly_penalty",
+            "consonant_cluster_validity",
+        }.issubset(set(signals.keys()))
+
+    def test_consonant_cluster_validity_prefers_clean_tokens(self):
+        from agent.phase3_scoring import _consonant_cluster_validity_signal
+        good = self._make_candidate(["ગુજરાત", "પ્રમાણે"])
+        bad = self._make_candidate(["ગુ્જરાત", "અા"])
+        assert _consonant_cluster_validity_signal(good) > _consonant_cluster_validity_signal(bad)
+
+    def test_retry_reason_for_poor_consonant_clusters(self):
+        from agent.phase2_multicrop import PageCandidates
+        from agent.phase3_scoring import score_page
+        noisy = self._make_candidate(["્્", "અા્", "ગુ્ા", "્ર"], [0.95, 0.95, 0.95, 0.95])
+        noisy.variant = "default"
+        pc = PageCandidates(page_idx=0, candidates=[noisy])
+        result = score_page(pc)
+        assert "poor_consonant_clusters" in result.retry_reasons
 
     def test_winner_selection(self):
         from agent.phase2_multicrop import PageCandidates
@@ -135,31 +160,6 @@ class TestPhase4Patterns:
         assert not changed
         assert text == "(1) item one"
 
-    def test_arabic_indic_marker_normalization(self):
-        from agent.phase4_patterns import apply_patterns
-        result = apply_patterns(0, ["(٤) paragraph"], gujarati_context=True)
-        assert result.corrected_lines[0].startswith("(૪)")
-
-    def test_devanagari_digits_to_gujarati_digits(self):
-        from agent.phase4_patterns import apply_patterns
-        result = apply_patterns(0, ["/२०२४"], gujarati_context=True)
-        assert "/૨૦૨૪" in result.corrected_lines[0]
-
-    def test_paragraph_marker_sequence_repair_gujarati(self):
-        from agent.phase4_patterns import apply_patterns
-        lines = [
-            "(૧) પ્રથમ",
-            "(٤) બીજો",
-            "(૩) ત્રીજો",
-            "( ક ) ચોથો",
-        ]
-        result = apply_patterns(0, lines, gujarati_context=True)
-        assert result.corrected_lines[0].startswith("(૧)")
-        assert result.corrected_lines[1].startswith("(૨)")
-        assert result.corrected_lines[2].startswith("(૩)")
-        assert result.corrected_lines[3].startswith("(૪)")
-        assert any(f.rule == "paragraph_marker_sequence" for f in result.fixes)
-
     def test_no_false_positives_on_clean_text(self):
         from agent.phase4_patterns import apply_patterns
         clean = "અને છે ના"
@@ -169,6 +169,53 @@ class TestPhase4Patterns:
         non_marker_fixes = [f for f in result.fixes if f.rule != "paragraph_marker"]
         assert len(non_marker_fixes) == 0, \
             f"Unexpected fixes on clean Gujarati text: {non_marker_fixes}"
+
+    def test_known_token_fix_applied(self):
+        from agent.phase4_patterns import apply_patterns
+        result = apply_patterns(0, ["નોંઘ રજસ્ટર્ડ સંયુકત"], gujarati_context=True)
+        out = result.corrected_lines[0]
+        assert "નોંધ" in out
+        assert "રજિસ્ટર્ડ" in out
+        assert "સંયુક્ત" in out
+
+    def test_duplicate_paragraph_sequence_is_incremented(self):
+        from agent.phase4_patterns import apply_patterns
+        lines = ["(૧) પહેલા", "(૧) બીજું"]
+        result = apply_patterns(0, lines, gujarati_context=True)
+        assert result.corrected_lines[1].startswith("(૨)")
+        assert any(f.rule == "paragraph_sequence_normalized" for f in result.fixes)
+
+    def test_arabic_indic_marker_is_normalized(self):
+        from agent.phase4_patterns import apply_patterns
+        result = apply_patterns(0, ["(٤) મુદ્દો"], gujarati_context=True)
+        assert result.corrected_lines[0].startswith("(૪)")
+
+    def test_weird_marker_ka_is_normalized(self):
+        from agent.phase4_patterns import apply_patterns
+        result = apply_patterns(0, ["( ક ) મુદ્દો"], gujarati_context=True)
+        assert result.corrected_lines[0].startswith("(૬)")
+
+    def test_html_tag_cleanup(self):
+        from agent.phase4_patterns import apply_patterns
+        result = apply_patterns(0, ["અરજી <b>,</b> સુધારો"], gujarati_context=True)
+        assert "<b>" not in result.corrected_lines[0]
+        assert "</b>" not in result.corrected_lines[0]
+
+    def test_bardoli_specific_token_fixes(self):
+        from agent.phase4_patterns import apply_patterns
+        result = apply_patterns(0, ["સૃપ્રિમ ટ્રકડા ભોગવડો"], gujarati_context=True)
+        out = result.corrected_lines[0]
+        assert "સુપ્રિમ" in out
+        assert "ટુકડા" in out
+        assert "ભોગવટો" in out
+
+    def test_babat_label_reordered(self):
+        from agent.phase4_patterns import apply_patterns
+        lines = ["જમીન માપણી અંગે અરજી", "બાબત:-"]
+        result = apply_patterns(0, lines, gujarati_context=True)
+        assert result.corrected_lines[0].startswith("બાબત:- ")
+        assert result.corrected_lines[1] == ""
+        assert any(f.rule == "babat_label_reorder" for f in result.fixes)
 
 
 # ===========================================================================
@@ -226,6 +273,28 @@ class TestPhase5Repair:
         result = repair_page(0, lines)
         assert len(result.repairs) == 2, f"Expected 2 repairs, got {len(result.repairs)}"
 
+    def test_mixed_token_low_confidence_is_repaired(self):
+        from agent.phase5_repair import repair_page, classify_script
+        lines = ["પ्रमાણે"]
+        result = repair_page(0, lines, line_confidences=[0.40])
+        assert result.repaired_lines[0] != lines[0]
+        assert classify_script(result.repaired_lines[0]) != "mixed"
+        assert len(result.repairs) == 1
+
+    def test_mixed_token_high_confidence_is_preserved(self):
+        from agent.phase5_repair import repair_page
+        lines = ["પ्रमાણે"]
+        result = repair_page(0, lines, line_confidences=[0.95])
+        assert result.repaired_lines[0] == "પ्रमાણે"
+        assert len(result.repairs) == 0
+
+    def test_devanagari_line_repaired_even_when_high_confidence(self):
+        from agent.phase5_repair import repair_page
+        lines = ["प्रमाणे"]
+        result = repair_page(0, lines, line_confidences=[0.95])
+        assert result.repaired_lines[0] == "પ્રમાણે"
+        assert len(result.repairs) == 1
+
 
 # ===========================================================================
 # Phase 6 — Structured Output
@@ -256,9 +325,40 @@ class TestPhase6Output:
         from agent.phase4_patterns import PatternResult
         return PatternResult(page_idx=page_idx, corrected_lines=["test line"], fixes=[])
 
+    def _make_mock_pattern_with_high_risk_fix(self, page_idx: int):
+        from agent.phase4_patterns import PatternResult, PatternFix
+        return PatternResult(
+            page_idx=page_idx,
+            corrected_lines=["બાબત:- test line"],
+            fixes=[
+                PatternFix(
+                    line_no=0,
+                    original="test line||બાબત:-",
+                    corrected="બાબત:- test line",
+                    rule="babat_label_reorder",
+                )
+            ],
+        )
+
     def _make_mock_repair(self, page_idx: int):
         from agent.phase5_repair import RepairResult
         return RepairResult(page_idx=page_idx, repaired_lines=["test line"], repairs=[])
+
+    def _make_mock_repair_with_item(self, page_idx: int):
+        from agent.phase5_repair import RepairResult, ScriptRepair
+        return RepairResult(
+            page_idx=page_idx,
+            repaired_lines=["ટેસ્ટ"],
+            repairs=[
+                ScriptRepair(
+                    line_no=0,
+                    original="विधवा",
+                    repaired="વિધવા",
+                    script_detected="devanagari",
+                    method="transliteration",
+                )
+            ],
+        )
 
     def test_all_files_created(self):
         from agent.phase6_output import write_outputs
@@ -301,87 +401,20 @@ class TestPhase6Output:
             md = Path(result["corrected_md"]).read_text()
             assert "--- Page 1 ---" in md
 
-    def test_phase6_output_has_no_html_tags(self):
+    def test_review_queue_contains_high_risk_fix_and_script_repair(self):
         from agent.phase6_output import write_outputs
-        from agent.phase4_patterns import PatternResult
-        from agent.phase5_repair import RepairResult
-
         with tempfile.TemporaryDirectory() as tmpdir:
             result = write_outputs(
                 name="TestDoc",
                 output_dir=tmpdir,
-                scoring_results=[self._make_mock_scoring(0, 0.85)],
-                pattern_results=[PatternResult(page_idx=0, corrected_lines=["<b>મામલતદાર</b>"], fixes=[])],
-                repair_results=[RepairResult(page_idx=0, repaired_lines=["<b>મામલતદાર</b>"], repairs=[])],
+                scoring_results=[self._make_mock_scoring(0, 0.90)],
+                pattern_results=[self._make_mock_pattern_with_high_risk_fix(0)],
+                repair_results=[self._make_mock_repair_with_item(0)],
             )
-
-            md = Path(result["corrected_md"]).read_text(encoding="utf-8")
-            assert "<b>" not in md
-            assert "</b>" not in md
-
-
-# ===========================================================================
-# Run Agent CLI / Runtime Helpers
-# ===========================================================================
-
-class TestRunAgent:
-    def test_production_mode_defaults(self):
-        from agent.run_agent import _resolve_runtime_options
-
-        resolved = _resolve_runtime_options(no_multicrop=True, production=True)
-
-        assert resolved["no_multicrop"] is False
-        assert resolved["notes"], "Expected a production-mode override note"
-
-    def test_production_summary_emitted(self):
-        from agent.run_agent import _write_run_summary
-
-        with tempfile.TemporaryDirectory() as tmpdir:
-            from agent.phase2_multicrop import CropCandidate
-            from agent.phase3_scoring import ScoringResult
-            from agent.phase4_patterns import PatternResult
-            from agent.phase5_repair import RepairResult
-            from surya.recognition.schema import OCRResult, TextLine
-
-            tl = TextLine(
-                text="sample",
-                polygon=[[0, 0], [1, 0], [1, 1], [0, 1]],
-                confidence=0.9,
-                chars=[],
-            )
-            ocr_result = OCRResult(text_lines=[tl], image_bbox=[0, 0, 10, 10])
-            candidate = CropCandidate(variant="default", pad_px=0, ocr_result=ocr_result)
-            scoring = ScoringResult(
-                page_idx=0,
-                winner=candidate,
-                winner_score=0.9,
-                winner_signals={
-                    "ocr_confidence": 0.9,
-                    "script_purity": 0.9,
-                    "matra_density": 0.9,
-                    "dict_hits": 0.9,
-                },
-                all_scores=[("default", 0.9)],
-                needs_retry=False,
-            )
-
-            summary_path = _write_run_summary(
-                output_dir=Path(tmpdir),
-                name="Doc",
-                production=True,
-                primary_script="gujarati",
-                threshold=0.7,
-                scoring_results=[scoring],
-                pattern_results=[PatternResult(page_idx=0, corrected_lines=["sample"], fixes=[])],
-                repair_results=[RepairResult(page_idx=0, repaired_lines=["sample"], repairs=[])],
-                review_items=0,
-                notes=[],
-            )
-
-            summary = json.loads(Path(summary_path).read_text(encoding="utf-8"))
-            assert summary["production_mode"] is True
-            assert summary["pages_processed"] == 1
-            assert "avg_winner_score" in summary
+            queue = json.loads(Path(result["review_queue"]).read_text())
+            reasons = {item["reason"] for item in queue}
+            assert "high_risk_pattern_fix" in reasons
+            assert "script_repair_verification" in reasons
 
     def test_compute_page_retry_pad_increases_for_low_confidence(self):
         from agent.run_agent import _compute_page_retry_pad

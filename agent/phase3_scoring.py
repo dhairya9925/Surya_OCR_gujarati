@@ -25,7 +25,7 @@ from agent.phase2_multicrop import CropCandidate, PageCandidates
 SCORE_THRESHOLD: float = 0.70
 
 SIGNAL_WEIGHTS = {
-    "ocr_confidence": 0.25,
+    "ocr_confidence": 0.20,
     "script_purity":  0.15,
     "gujarati_block_ratio": 0.15,
     "matra_density":  0.10,
@@ -33,6 +33,7 @@ SIGNAL_WEIGHTS = {
     "mixed_script_penalty": 0.10,
     "paragraph_marker_quality": 0.10,
     "marker_anomaly_penalty": 0.05,
+    "consonant_cluster_validity": 0.05,
 }
 
 # Gujarati Unicode range
@@ -42,6 +43,10 @@ GUJARATI_END   = 0x0AFF
 # Gujarati matras (vowel marks) U+0ABE – U+0ACC
 MATRA_START = 0x0ABE
 MATRA_END   = 0x0ACC
+VIRAMA = "\u0ACD"
+ANUSVARA = "\u0A82"
+VISARGA = "\u0A83"
+CHANDRABINDU = "\u0A81"
 ARABIC_INDIC_START = 0x0660
 ARABIC_INDIC_END = 0x0669
 DEVANAGARI_DIGIT_START = 0x0966
@@ -51,6 +56,9 @@ PARA_MARKER_LINE_RE = re.compile(r"^\s*\(\s*([^\)]+?)\s*\)")
 GUJARATI_DIGITS = "૦૧૨૩૪૫૬૭૮૯"
 GUJARATI_DIGIT_TO_INT = {d: i for i, d in enumerate(GUJARATI_DIGITS)}
 COMMON_MARKER_MISREADS = {"ક": 6}
+GUJARATI_CONSONANTS = set("કખગઘઙચછજઝઞટઠડઢણતથદદધનપફબભમયરલળવશષસહ")
+GUJARATI_MATRA_SIGNS = {chr(cp) for cp in range(MATRA_START, MATRA_END + 1)}
+GUJARATI_LETTERS = set(chr(cp) for cp in range(GUJARATI_START, GUJARATI_END + 1) if unicodedata.category(chr(cp)).startswith("L"))
 
 # ---------------------------------------------------------------------------
 # Gujarati stopword / high-frequency word list (≈ 200 words)
@@ -245,6 +253,51 @@ def _mixed_script_penalty_signal(candidate: CropCandidate) -> float:
     return max(0.0, 1.0 - contamination_ratio)
 
 
+def _consonant_cluster_validity_signal(candidate: CropCandidate) -> float:
+    """Score Gujarati cluster plausibility using lightweight orthography checks."""
+    token_scores: List[float] = []
+    for line in candidate.ocr_result.text_lines:
+        for token in line.text.split():
+            guj_token = "".join(ch for ch in token if GUJARATI_START <= ord(ch) <= GUJARATI_END)
+            if not guj_token:
+                continue
+
+            issues = 0
+            if guj_token.startswith(VIRAMA) or guj_token.endswith(VIRAMA):
+                issues += 1
+            if VIRAMA * 2 in guj_token:
+                issues += 1
+
+            for i, ch in enumerate(guj_token):
+                if ch == VIRAMA:
+                    if i == len(guj_token) - 1:
+                        issues += 1
+                        continue
+                    nxt = guj_token[i + 1]
+                    if nxt not in GUJARATI_CONSONANTS:
+                        issues += 1
+                if ch in GUJARATI_MATRA_SIGNS:
+                    if i == 0:
+                        issues += 1
+                        continue
+                    prev = guj_token[i - 1]
+                    if prev not in GUJARATI_CONSONANTS and prev != VIRAMA:
+                        issues += 1
+                if ch in {ANUSVARA, VISARGA, CHANDRABINDU}:
+                    if i == 0:
+                        issues += 1
+                        continue
+                    prev = guj_token[i - 1]
+                    if prev not in GUJARATI_LETTERS and prev not in GUJARATI_MATRA_SIGNS:
+                        issues += 1
+
+            token_scores.append(max(0.0, 1.0 - 0.25 * issues))
+
+    if not token_scores:
+        return 0.5
+    return sum(token_scores) / len(token_scores)
+
+
 def _marker_token_to_int(token: str) -> int | None:
     token = token.strip()
     if len(token) != 1:
@@ -327,6 +380,7 @@ def score_candidate(candidate: CropCandidate) -> Tuple[float, dict]:
         "mixed_script_penalty": _mixed_script_penalty_signal(candidate),
         "paragraph_marker_quality": _paragraph_marker_quality_signal(candidate),
         "marker_anomaly_penalty": _marker_anomaly_penalty_signal(candidate),
+        "consonant_cluster_validity": _consonant_cluster_validity_signal(candidate),
     }
     composite = sum(SIGNAL_WEIGHTS[k] * v for k, v in signals.items())
     return composite, signals
@@ -367,6 +421,8 @@ def score_page(page: PageCandidates) -> ScoringResult:
         retry_reasons.append("page_score_below_threshold")
     if best_signals["paragraph_marker_quality"] < 0.45 or best_signals["marker_anomaly_penalty"] < 0.60:
         retry_reasons.append("poor_paragraph_markers")
+    if best_signals["consonant_cluster_validity"] < 0.60:
+        retry_reasons.append("poor_consonant_clusters")
 
     return ScoringResult(
         page_idx=page.page_idx,
