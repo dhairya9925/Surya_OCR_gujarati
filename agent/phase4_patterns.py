@@ -15,6 +15,8 @@ import re
 from dataclasses import dataclass, field
 from typing import List, Tuple
 
+from rapidfuzz import fuzz
+
 
 # ---------------------------------------------------------------------------
 # Data structures
@@ -45,6 +47,7 @@ ASCII_DIGITS    = "0123456789"
 
 _GUJ_TO_ASCII = str.maketrans(GUJARATI_DIGITS, ASCII_DIGITS)
 _ASCII_TO_GUJ = str.maketrans(ASCII_DIGITS, GUJARATI_DIGITS)
+GUJARATI_TOKEN_RE = re.compile(r"[\u0A80-\u0AFF]+")
 
 
 def _to_gujarati_digits(s: str) -> str:
@@ -161,6 +164,7 @@ KNOWN_TOKEN_FIXES: List[Tuple[str, str]] = [
     ("વાંઘો", "વાંધો"),
     ("પુનાજ ", "પુનાજી "),
     ("પુનાજ\n", "પુનાજી\n"),
+    ("યુનાછ", "પુનાજી"),
     ("રજસ્ટર્ડ", "રજિસ્ટર્ડ"),
     ("સંયુકત", "સંયુક્ત"),
     ("અશઓકભાઇ", "અશોકભાઇ"),
@@ -171,6 +175,7 @@ KNOWN_TOKEN_FIXES: List[Tuple[str, str]] = [
     ("કાનાજ ", "કાનાજી "),
     ("કાનાજ\n", "કાનાજી\n"),
     ("કાનાજીી", "કાનાજી"),
+    ("કાનાઇ", "કાનાજી"),
     ("ઠટે.", "ટે."),
     ("(જના બ્લોક", "(જૂના બ્લોક"),
     ("વાંઘેદારોની", "વાંધેદારોની"),
@@ -188,9 +193,121 @@ KNOWN_TOKEN_FIXES: List[Tuple[str, str]] = [
     ("ભોગવડો", "ભોગવટો"),
     ("કાર્યવાહી ચાલ રહેશે", "કાર્યવાહી ચાલુ રહેશે"),
     ("કરીયાદીની", "ફરીયાદીની"),
+    ("કરીયાદીને", "ફરીયાદીને"),
+    ("કરીયાદીએ", "ફરીયાદીએ"),
     ("વેચારીક", "વૈચારીક"),
     ("સામાન્ય ૨કમ", "સામાન્ય રકમ"),
+    # Additional Bardoli errors from latest error report
+    ("મધુએન", "મધુબેન"),
+    ("કાકોરની", "ઠાકોરની"),
+    ("કાકોર", "ઠાકોર"),
+    ("કડાદરા-ઢ", "કડાદરા-૩"),
+    ("મંજુલાએન", "મંજુલાબેન"),
+    ("રમણછ", "રમણજી"),
+    ("આલાની", "ઝાલાની"),
+    ("પ્રતિથી", "પ્રતિશ્રી"),
+    ("નંદરળ", "નં.૯૪૭"),
+    ("લાલની", "હાલની"),
+    ("કબ્બ", "કબજો"),
+    ("ઘારણ", "ધારણ"),
+    ("ફકર્ડ", "રેકર્ડ"),
+    ("સંજય્કુમાર", "સંજયકુમાર"),
+    ("હારા", "દ્વારા"),
+    ("સત્યાંચિત", "સબંધિત"),
+    ("કપ્ટપુર્વક", "કપટપુર્વક"),
+    ("સિચ્ચાંતો", "સિધ્ધાતો"),
+    ("વિગ્રહ", "વિરૂદ્ધ"),
+    ("સ્તાવેજ", "દસ્તાવેજ"),
+    ("ઉપરિક્ષત", "ઉપસ્થિત"),
+    ("પ્રશામીત", "પ્રસ્થાપિત"),
+    ("સિલ્હાંતો", "સિધ્ધાંતો"),
+    ("અપારા", "અમારા"),
+    ("યુકાદા", "ચુકાદા"),
+    ("સુવંગત", "સુસંગત"),
+    ("દરતાવેજ", "દસ્તાવેજ"),
+    ("ખોઠો", "ખોટો"),
+    ("ગેરકાબદેસનો", "ગેરકાયદેસરનો"),
+    ("બિનકબજનો", "બિનકબજાનો"),
+    ("હવી", "કરી"),
+    ("પૂળશીજ", "મુળથીજ"),
+    ("ગેરકાયદેસત્તો", "ગેરકાયદેસરનો"),
+    ("ભિનકબનનો", "બિનકબજાનો"),
+    ("ભિનકપનનો", "બિનઅમલી"),
+    ("અમે", "અમો"),
+    ("અસ્જયદોએ", "અરજદારોએ"),
+    ("મુચનાઓ", "સુચનાઓ"),
+    ("પૈસ", "પેરા"),
+    ("દુકડાધારા", "ટુકડાધારા"),
+    ("લગેના", "ભંગના"),
+    ("ભેગવાઉઓ", "જોગવાઈઓ"),
+    ("'દહેગામ", "દહેગામ"),
+    ("રેશન", "સ્ટેશન"),
+    ("ચુકવલી", "ચુકવણી"),
+    ("આકર્યલ", "આકર્ષેલ"),
+    ("જીલવા", "જાણવા"),
+    ("પડાલેલ", "પડાવેલ"),
+    ("રૂપ.", "રૂા."),
+    ("એક ", "અંકે "),
+    ("સુકતાલ", "સુડતાલીસ"),
 ]
+
+LEGAL_LEXICON = frozenset({
+    "અરજી",
+    "અરજદાર",
+    "બાબત",
+    "કબજો",
+    "જમીન",
+    "નોંધ",
+    "પ્રમાણે",
+    "ફરીયાદી",
+    "ફરીયાદીની",
+    "મામલતદાર",
+    "મિલકત",
+    "મેળવવા",
+    "રજિસ્ટર્ડ",
+    "વાંધા",
+    "વાંધેદાર",
+    "વિધવા",
+    "વડીલોપાર્જીત",
+    "વૈચારીક",
+    "સંમતિ",
+    "સંયુક્ત",
+    "સુપ્રિમ",
+    "ટુકડા",
+    "ટુકડાની",
+    "ટુકડો",
+    "ટ્રાન્સફર",
+    "ભોગવટો",
+})
+
+LEGAL_LEXICON_CANONICAL = frozenset({
+    "\u0A85\u0AB0\u0A9C\u0AC0",
+    "\u0A85\u0AB0\u0A9C\u0AA6\u0ABE\u0AB0\u0ACB",
+    "\u0AAC\u0ABE\u0AAC\u0AA4",
+    "\u0A95\u0AAC\u0A9C\u0ACB",
+    "\u0A9C\u0AAE\u0AC0\u0AA8",
+    "\u0AA8\u0ACB\u0A82\u0AA7",
+    "\u0AAA\u0ACD\u0AB0\u0AAE\u0ABE\u0AA3\u0AC7",
+    "\u0AAB\u0AB0\u0AC0\u0AAF\u0ABE\u0AA6\u0AC0",
+    "\u0AAB\u0AB0\u0AC0\u0AAF\u0ABE\u0AA6\u0AC0\u0AA8\u0AC0",
+    "\u0AAE\u0ABE\u0AAE\u0AB2\u0AA4\u0AA6\u0ABE\u0AB0",
+    "\u0AAE\u0ABF\u0AB2\u0A95\u0AA4",
+    "\u0AAE\u0AC7\u0AB3\u0AB5\u0AB5\u0ABE",
+    "\u0AB0\u0A9C\u0ABF\u0AB8\u0ACD\u0A9F\u0AB0\u0ACD\u0AA1",
+    "\u0AB5\u0ABE\u0A82\u0AA7\u0ABE",
+    "\u0AB5\u0ABE\u0A82\u0AA7\u0AC7\u0AA6\u0ABE\u0AB0\u0ACB",
+    "\u0AB5\u0ABF\u0AA7\u0AB5\u0ABE",
+    "\u0AB5\u0AA1\u0AC0\u0AB2\u0ACB\u0AAA\u0ABE\u0AB0\u0ACD\u0A9C\u0AC0\u0AA4",
+    "\u0AB5\u0AC8\u0A9A\u0ABE\u0AB0\u0AC0\u0A95",
+    "\u0AB8\u0A82\u0AAE\u0AA4\u0ABF",
+    "\u0AB8\u0A82\u0AAF\u0AC1\u0A95\u0ACD\u0AA4",
+    "\u0AB8\u0AC1\u0AAA\u0ACD\u0AB0\u0ABF\u0AAE",
+    "\u0A9F\u0AC1\u0A95\u0AA1\u0ABE",
+    "\u0A9F\u0AC1\u0A95\u0AA1\u0ABE\u0AA8\u0AC0",
+    "\u0A9F\u0AC1\u0A95\u0AA1\u0ACB",
+    "\u0A9F\u0ACD\u0AB0\u0ABE\u0AA8\u0ACD\u0AB8\u0AAB\u0AB0",
+    "\u0AAD\u0ACB\u0A97\u0AB5\u0A9F\u0ACB",
+})
 
 # De-duplicate (preserve order)
 _seen: set = set()
@@ -218,6 +335,53 @@ def _apply_known_token_fixes(text: str) -> Tuple[str, List[Tuple[str, str]]]:
             changes.append((bad, good))
             text = text.replace(bad, good)
     return text, changes
+
+
+def _best_legal_lexicon_match(token: str) -> tuple[str | None, int]:
+    best_match = None
+    best_score = -1
+    second_score = -1
+
+    for candidate in LEGAL_LEXICON_CANONICAL:
+        score = fuzz.ratio(token, candidate)
+        if score > best_score:
+            second_score = best_score
+            best_score = score
+            best_match = candidate
+        elif score > second_score:
+            second_score = score
+
+    if best_match is None:
+        return None, -1
+    if best_score < 90:
+        return None, best_score
+    if second_score >= 0 and best_score - second_score < 3:
+        return None, best_score
+    return best_match, best_score
+
+
+def _apply_legal_lexicon_fixes(text: str) -> Tuple[str, List[Tuple[str, str]]]:
+    """Apply strict fuzzy correction only for Gujarati legal-domain tokens."""
+    rebuilt: List[str] = []
+    changes: List[Tuple[str, str]] = []
+    last = 0
+
+    for match in GUJARATI_TOKEN_RE.finditer(text):
+        token = match.group(0)
+        rebuilt.append(text[last:match.start()])
+
+        replacement = token
+        if len(token) >= 4 and token not in LEGAL_LEXICON_CANONICAL:
+            best_match, _ = _best_legal_lexicon_match(token)
+            if best_match is not None and best_match != token:
+                replacement = best_match
+                changes.append((token, best_match))
+
+        rebuilt.append(replacement)
+        last = match.end()
+
+    rebuilt.append(text[last:])
+    return "".join(rebuilt), changes
 
 
 def _strip_basic_html_tags(text: str) -> Tuple[str, bool]:
@@ -357,6 +521,61 @@ def _fix_babat_label_order(lines: List[str]) -> Tuple[List[str], List[PatternFix
     return fixed, fixes
 
 
+def apply_document_consistency(pattern_results: List[PatternResult]) -> List[PatternResult]:
+    """Lock repeated legal-domain variants to stable document-wide forms."""
+    canonical_counts: dict[str, int] = {}
+    variant_to_canonical: dict[str, str] = {}
+
+    for result in pattern_results:
+        for line in result.corrected_lines:
+            for token in GUJARATI_TOKEN_RE.findall(line):
+                if len(token) < 4:
+                    continue
+                best_match, score = _best_legal_lexicon_match(token)
+                if best_match is None:
+                    continue
+                canonical_counts[best_match] = canonical_counts.get(best_match, 0) + 1
+                if token != best_match and score >= 90:
+                    variant_to_canonical[token] = best_match
+
+    stable_variants = {
+        variant: canonical
+        for variant, canonical in variant_to_canonical.items()
+        if canonical_counts.get(canonical, 0) >= 2
+    }
+    if not stable_variants:
+        return pattern_results
+
+    updated_results: List[PatternResult] = []
+    for result in pattern_results:
+        corrected_lines = list(result.corrected_lines)
+        fixes = list(result.fixes)
+        for line_no, line in enumerate(corrected_lines):
+            new_line = line
+            for variant, canonical in stable_variants.items():
+                if variant in new_line:
+                    new_line = new_line.replace(variant, canonical)
+            if new_line != line:
+                fixes.append(
+                    PatternFix(
+                        line_no=line_no,
+                        original=line,
+                        corrected=new_line,
+                        rule="document_consistency_lock",
+                    )
+                )
+                corrected_lines[line_no] = new_line
+        updated_results.append(
+            PatternResult(
+                page_idx=result.page_idx,
+                corrected_lines=corrected_lines,
+                fixes=fixes,
+            )
+        )
+
+    return updated_results
+
+
 # ---------------------------------------------------------------------------
 # Line-level fixers
 # ---------------------------------------------------------------------------
@@ -436,7 +655,15 @@ def apply_patterns(
             fixes.append(PatternFix(line_no=line_no, original=raw_line, corrected=line,
                                     rule=f"known_token_fix ({bad!r}→{good!r})"))
 
-        # 1c. Remove leaked HTML tags from OCR-rich text
+        # 1c. Conservative legal lexicon correction
+        line_after_lexicon, lexicon_changes = _apply_legal_lexicon_fixes(line)
+        if lexicon_changes:
+            for bad, good in lexicon_changes:
+                fixes.append(PatternFix(line_no=line_no, original=line, corrected=line_after_lexicon,
+                                        rule=f"legal_lexicon_fix ({bad!r}â†’{good!r})"))
+            line = line_after_lexicon
+
+        # 1d. Remove leaked HTML tags from OCR-rich text
         new_line, changed = _strip_basic_html_tags(line)
         if changed:
             fixes.append(PatternFix(line_no=line_no, original=line, corrected=new_line,

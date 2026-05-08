@@ -13,6 +13,66 @@ from unittest.mock import MagicMock
 
 
 # ===========================================================================
+# Phase 2 — Multi-crop Extraction
+# ===========================================================================
+
+class TestPhase2Multicrop:
+    def test_segment_fallback_bboxes_split_multiple_lines(self):
+        from PIL import Image, ImageDraw
+
+        from agent.phase2_multicrop import _segment_fallback_bboxes
+
+        image = Image.new("RGB", (240, 180), "white")
+        draw = ImageDraw.Draw(image)
+        draw.rectangle((20, 20, 210, 34), fill="black")
+        draw.rectangle((30, 70, 220, 86), fill="black")
+        draw.rectangle((25, 125, 180, 140), fill="black")
+
+        bboxes = _segment_fallback_bboxes(image)
+
+        assert len(bboxes) >= 3
+        assert bboxes[0][1] < bboxes[1][1] < bboxes[2][1]
+
+    def test_empty_detection_falls_back_to_segmented_ocr(self):
+        from PIL import Image
+
+        from agent.phase2_multicrop import _run_ocr_on_images
+        from surya.recognition.schema import OCRResult, TextLine
+
+        empty_result = OCRResult(text_lines=[], image_bbox=[0, 0, 100, 100])
+        fallback_result = OCRResult(
+            text_lines=[
+                TextLine(
+                    text="ગુજરાતી લખાણ",
+                    polygon=[[0, 0], [100, 0], [100, 100], [0, 100]],
+                    confidence=0.9,
+                    chars=[],
+                )
+            ],
+            image_bbox=[0, 0, 100, 100],
+        )
+
+        predictors = MagicMock()
+        predictors.rec = MagicMock(side_effect=[[empty_result], [fallback_result]])
+
+        image_96 = Image.new("RGB", (100, 100), "white")
+        image_192 = Image.new("RGB", (200, 200), "white")
+        results = _run_ocr_on_images([image_96], [image_192], predictors)
+
+        assert len(results[0].text_lines) == 1
+        assert results[0].text_lines[0].text == "ગુજરાતી લખાણ"
+
+        first_call = predictors.rec.call_args_list[0]
+        assert first_call.kwargs["task_names"][0] == "ocr_with_boxes"
+        assert first_call.kwargs["det_predictor"] is predictors.det
+
+        second_call = predictors.rec.call_args_list[1]
+        assert second_call.args[0][0].size == (200, 200)
+        assert second_call.kwargs["task_names"][0] == "ocr_with_boxes"
+        assert len(second_call.kwargs["bboxes"][0]) >= 1
+
+
+# ===========================================================================
 # Phase 3 — Scoring
 # ===========================================================================
 
@@ -218,6 +278,25 @@ class TestPhase4Patterns:
         assert any(f.rule == "babat_label_reorder" for f in result.fixes)
 
 
+# Additional Phase 4 coverage
+    def test_legal_lexicon_fix_applied_conservatively(self):
+        from agent.phase4_patterns import apply_patterns
+        result = apply_patterns(0, ["પ્રમાણે ટ્રાન્સફરર મંજૂર"], gujarati_context=True)
+        assert "ટ્રાન્સફર" in result.corrected_lines[0]
+        assert any("legal_lexicon_fix" in f.rule for f in result.fixes)
+
+    def test_document_consistency_lock_normalizes_repeated_variant(self):
+        from agent.phase4_patterns import PatternResult, apply_document_consistency
+        results = [
+            PatternResult(page_idx=0, corrected_lines=["ટ્રાન્સફર કરવો"], fixes=[]),
+            PatternResult(page_idx=1, corrected_lines=["ટ્રાન્સફરર નોંધ"], fixes=[]),
+            PatternResult(page_idx=2, corrected_lines=["ટ્રાન્સફર મંજૂર"], fixes=[]),
+        ]
+        updated = apply_document_consistency(results)
+        assert "ટ્રાન્સફર" in updated[1].corrected_lines[0]
+        assert any(f.rule == "document_consistency_lock" for f in updated[1].fixes)
+
+
 # ===========================================================================
 # Phase 5 — Script Repair
 # ===========================================================================
@@ -296,6 +375,14 @@ class TestPhase5Repair:
         assert len(result.repairs) == 1
 
 
+    def test_detect_script_segments_marks_mixed_tokens(self):
+        from agent.phase5_repair import detect_script_segments
+        segments = detect_script_segments("અરજી प्रमाणे નોંધ")
+        assert len(segments) == 3
+        assert segments[1].script in {"devanagari", "mixed"}
+        assert segments[1].devanagari_letters > 0
+
+
 # ===========================================================================
 # Phase 6 — Structured Output
 # ===========================================================================
@@ -319,6 +406,8 @@ class TestPhase6Output:
                             "matra_density": score, "dict_hits": score},
             all_scores=[("default", score)],
             needs_retry=score < 0.70,
+            winner_score_delta=0.0,
+            retry_reasons=["low_score"] if score < 0.70 else [],
         )
 
     def _make_mock_pattern(self, page_idx: int):

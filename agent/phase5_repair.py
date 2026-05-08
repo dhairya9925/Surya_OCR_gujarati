@@ -196,6 +196,44 @@ def _token_letter_script_counts(token: str) -> Tuple[int, int, int]:
     return letters, deva, guj
 
 
+@dataclass
+class ScriptSegment:
+    text: str
+    start: int
+    end: int
+    script: str
+    letters: int
+    devanagari_letters: int
+    gujarati_letters: int
+
+    @property
+    def devanagari_fraction(self) -> float:
+        if self.letters == 0:
+            return 0.0
+        return self.devanagari_letters / self.letters
+
+
+def detect_script_segments(line: str) -> List[ScriptSegment]:
+    """Classify script token-by-token so mixed Gujarati lines can be repaired safely."""
+    segments: List[ScriptSegment] = []
+    for match in _TOKEN_RE.finditer(line):
+        token = match.group(0)
+        letters, deva, guj = _token_letter_script_counts(token)
+        token_script = classify_script(token)
+        segments.append(
+            ScriptSegment(
+                text=token,
+                start=match.start(),
+                end=match.end(),
+                script=token_script,
+                letters=letters,
+                devanagari_letters=deva,
+                gujarati_letters=guj,
+            )
+        )
+    return segments
+
+
 def _repair_mixed_line_with_confidence(
     line: str,
     *,
@@ -206,22 +244,24 @@ def _repair_mixed_line_with_confidence(
     rebuilt: List[str] = []
     last = 0
     changed_any = False
-    for m in _TOKEN_RE.finditer(line):
-        start, end = m.span()
-        token = m.group(0)
+    for segment in detect_script_segments(line):
+        start, end = segment.start, segment.end
+        token = segment.text
         rebuilt.append(line[last:start])
 
-        letters, deva, _ = _token_letter_script_counts(token)
         should_repair = False
-        if letters > 0 and deva > 0:
-            deva_frac = deva / letters
+        if segment.letters > 0 and segment.devanagari_letters > 0:
             low_conf_line = (
                 line_confidence is not None
                 and line_confidence < translit_confidence_threshold
             )
             # Always repair clearly Devanagari-heavy tokens.
             # For borderline mixed tokens, only repair on lower-confidence lines.
-            should_repair = deva_frac >= 0.60 or low_conf_line
+            should_repair = (
+                segment.script == "devanagari"
+                or segment.devanagari_fraction >= 0.60
+                or low_conf_line
+            )
 
         if should_repair:
             rebuilt.append(transliterate_devanagari_to_gujarati(token))
@@ -284,7 +324,12 @@ def repair_page(
 
     for line_no, line in enumerate(lines):
         script = classify_script(line)
-        if script not in ("devanagari", "mixed"):
+        segments = detect_script_segments(line)
+        flagged_segments = [
+            segment for segment in segments
+            if segment.script in ("devanagari", "mixed") and segment.devanagari_letters > 0
+        ]
+        if script not in ("devanagari", "mixed") and not flagged_segments:
             continue
 
         # Safety guard: count raw Gujarati chars in the original line.

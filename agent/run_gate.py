@@ -13,26 +13,21 @@ from __future__ import annotations
 
 import argparse
 import json
-import os
 import sys
 from pathlib import Path
+import os
 
 
 def _configure_workers(workers: int) -> None:
+    """Record desired worker budget without forcing fragile thread env changes.
+
+    For this OCR stack, hard-setting low-level thread env variables (OMP/MKL/
+    OpenBLAS) and torch thread counts can cause empty OCR outputs on some
+    Windows setups.  We keep the user-specified budget for logging/telemetry,
+    while letting Surya and underlying libraries manage safe parallelism.
+    """
     workers = max(1, int(workers))
-    os.environ["OMP_NUM_THREADS"] = str(workers)
-    os.environ["MKL_NUM_THREADS"] = str(workers)
-    os.environ["OPENBLAS_NUM_THREADS"] = str(workers)
-    os.environ["NUMEXPR_NUM_THREADS"] = str(workers)
-
-    # Best-effort torch thread tuning; safe to skip if torch unavailable.
-    try:
-        import torch
-
-        torch.set_num_threads(workers)
-        torch.set_num_interop_threads(max(1, workers // 2))
-    except Exception:
-        pass
+    os.environ["OCR_GATE_WORKERS"] = str(workers)
 
 
 def main() -> None:
@@ -99,7 +94,10 @@ def main() -> None:
     args = parser.parse_args()
 
     _configure_workers(args.workers)
-    print(f"[gate] Worker budget configured: {args.workers}")
+    print(
+        f"[gate] Worker budget configured: {args.workers} "
+        "(safe mode: library-managed parallelism)"
+    )
 
     from agent.run_agent import run
     from benchmark.utils.verify_benchmark_scores import verify_run_summary

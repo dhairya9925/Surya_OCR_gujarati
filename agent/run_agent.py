@@ -37,7 +37,7 @@ from agent.phase2_multicrop import (
 from agent.phase3_scoring import (
     ScoringResult, score_all_pages, SCORE_THRESHOLD
 )
-from agent.phase4_patterns import apply_patterns, PatternResult
+from agent.phase4_patterns import apply_patterns, apply_document_consistency, PatternResult
 from agent.phase5_repair import repair_page, RepairResult
 from agent.phase6_output import write_outputs
 
@@ -294,6 +294,7 @@ def run(
         pattern_results.append(pr)
         if pr.fixes and verbose:
             print(f"  Page {scoring.page_idx + 1}: {len(pr.fixes)} pattern fix(es)")
+    pattern_results = apply_document_consistency(pattern_results)
     if not any(pr.fixes for pr in pattern_results):
         print("  No pattern fixes needed.")
     print()

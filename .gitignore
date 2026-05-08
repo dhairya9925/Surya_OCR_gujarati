@@ -1,0 +1,91 @@
+# ============================================================
+# Python
+# ============================================================
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+*.pyd
+
+# Virtual environments
+.venv/
+venv/
+ENV/
+
+# Distribution / packaging
+build/
+dist/
+*.egg-info/
+*.egg
+wheels/
+
+# ============================================================
+# Environment & secrets
+# ============================================================
+.env
+.env.*
+!.env.example
+
+# ============================================================
+# IDE / editor
+# ============================================================
+.vscode/
+.idea/
+*.swp
+*.swo
+*~
+.project
+.classpath
+.settings/
+
+# ============================================================
+# Testing & coverage
+# ============================================================
+.pytest_cache/
+.coverage
+htmlcov/
+.tox/
+.nox/
+
+# ============================================================
+# OS generated
+# ============================================================
+.DS_Store
+Thumbs.db
+desktop.ini
+
+# ============================================================
+# Project-specific exclusions
+# ============================================================
+
+# Large binary / archive files (not suitable for git)
+surya-ocr-project.zip
+*.zip
+
+# OCR output (generated, can be reproduced)
+ocr_out/
+
+# Temporary files & scratch
+tmp/
+temp_*.py
+
+# Test PDFs (large binary files — download separately)
+pdf_for_testing/
+
+# Generated results (reproducible via pipeline runs)
+results/
+
+# Extracted text outputs
+Bardoli_extracted.txt
+
+# Accidental / junk files
+ult Output has ~19 recurring errors per document
+
+# Lock files (poetry.lock is kept; uv.lock excluded)
+uv.lock
+
+# Model weights / checkpoints (if downloaded locally)
+*.pt
+*.pth
+*.onnx
+*.safetensors

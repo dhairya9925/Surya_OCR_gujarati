@@ -81,6 +81,15 @@ class Settings(BaseSettings):
     DETECTOR_BOX_Y_EXPAND_MARGIN: float = (
         0.05  # Margin by which to expand detected boxes vertically
     )
+    DETECTOR_BOX_X_EXPAND_MARGIN: float = (
+        0.01  # Horizontal margin to reduce side clipping on dense lines
+    )
+    DETECTOR_BOX_Y_EXPAND_MARGIN_SMALL_LINES: float = (
+        0.08  # Extra vertical margin for short lines (matra-sensitive)
+    )
+    DETECTOR_SMALL_LINE_HEIGHT_PX: int = (
+        28  # Lines shorter than this use DETECTOR_BOX_Y_EXPAND_MARGIN_SMALL_LINES
+    )
     COMPILE_DETECTOR: bool = False
 
     # Text recognition

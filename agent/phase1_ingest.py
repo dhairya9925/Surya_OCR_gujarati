@@ -11,7 +11,6 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Iterable, List
 
-import pypdfium2 as pdfium
 from PIL import Image
 
 
@@ -92,6 +91,8 @@ def _detect_structure_markers(text: str) -> list[str]:
 
 
 def _read_pdf_text_sample(pdf_path: str | Path, *, max_pages: int = 2, max_chars: int = 4000) -> str:
+    import pypdfium2 as pdfium
+
     pdf_path = Path(pdf_path)
     doc = pdfium.PdfDocument(str(pdf_path))
     chunks: list[str] = []
@@ -171,6 +172,8 @@ def ingest_pdf(pdf_path: str | Path, *, verbose: bool = False) -> List[PageBundl
       192 dpi → Surya's IMAGE_DPI_HIGHRES (recognition highres pass)
       300 dpi → agent's high-quality crop source
     """
+    import pypdfium2 as pdfium
+
     pdf_path = Path(pdf_path)
     if not pdf_path.is_file():
         raise FileNotFoundError(f"PDF not found: {pdf_path}")
